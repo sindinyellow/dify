@@ -183,9 +183,12 @@ class HitTestingService:
                 created_by=account.id,
             )
             session.add(dataset_query)
-        session.commit()
 
-        return cls.compact_retrieve_response(session, query, all_documents)
+        # Build the response before committing because response hydration
+        # performs additional queries with the same session.
+        response = cls.compact_retrieve_response(session, query, all_documents)
+        session.commit()
+        return response
 
     @classmethod
     def external_retrieve(
@@ -225,9 +228,11 @@ class HitTestingService:
         )
 
         session.add(dataset_query)
-        session.commit()
 
-        return dict(cls.compact_external_retrieve_response(dataset, query, all_documents))
+        # Read any ORM-backed dataset fields before commit expires them.
+        response = dict(cls.compact_external_retrieve_response(dataset, query, all_documents))
+        session.commit()
+        return response
 
     @classmethod
     def compact_retrieve_response(

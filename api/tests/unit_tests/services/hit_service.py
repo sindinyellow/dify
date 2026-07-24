@@ -172,6 +172,7 @@ class TestHitTestingServiceRetrieve:
             HitTestingTestDataFactory.create_retrieval_record_mock(content="Doc 1"),
             HitTestingTestDataFactory.create_retrieval_record_mock(content="Doc 2"),
         ]
+        call_order = []
 
         with (
             patch("services.hit_testing_service.RetrievalService.retrieve", autospec=True) as mock_retrieve,
@@ -182,7 +183,8 @@ class TestHitTestingServiceRetrieve:
         ):
             mock_perf_counter.side_effect = [0.0, 0.1]  # start, end
             mock_retrieve.return_value = documents
-            mock_format.return_value = mock_records
+            mock_format.side_effect = lambda _: call_order.append("format_response") or mock_records
+            mock_db_session.commit.side_effect = lambda: call_order.append("commit")
 
             # Act
             result = HitTestingService.retrieve(
@@ -195,6 +197,7 @@ class TestHitTestingServiceRetrieve:
             mock_retrieve.assert_called_once()
             mock_db_session.add.assert_called_once()
             mock_db_session.commit.assert_called_once()
+            assert call_order == ["format_response", "commit"]
 
     def test_retrieve_success_with_custom_retrieval_model(self, mock_db_session):
         """
@@ -426,15 +429,23 @@ class TestHitTestingServiceExternalRetrieve:
             {"content": "External doc 1", "title": "Title 1", "score": 0.95, "metadata": {"key": "value"}},
             {"content": "External doc 2", "title": "Title 2", "score": 0.85, "metadata": {}},
         ]
+        compact_response = HitTestingService.compact_external_retrieve_response
+        call_order = []
 
         with (
             patch(
                 "services.hit_testing_service.RetrievalService.external_retrieve", autospec=True
             ) as mock_external_retrieve,
             patch("services.hit_testing_service.time.perf_counter", autospec=True) as mock_perf_counter,
+            patch.object(
+                HitTestingService,
+                "compact_external_retrieve_response",
+                side_effect=lambda *args: call_order.append("format_response") or compact_response(*args),
+            ),
         ):
             mock_perf_counter.side_effect = [0.0, 0.1]
             mock_external_retrieve.return_value = external_documents
+            mock_db_session.commit.side_effect = lambda: call_order.append("commit")
 
             # Act
             result = HitTestingService.external_retrieve(
@@ -452,6 +463,7 @@ class TestHitTestingServiceExternalRetrieve:
             assert mock_external_retrieve.call_args[1]["query"] == 'test query with \\"quotes\\"'
             mock_db_session.add.assert_called_once()
             mock_db_session.commit.assert_called_once()
+            assert call_order == ["format_response", "commit"]
 
     def test_external_retrieve_non_external_provider(self, mock_db_session):
         """
